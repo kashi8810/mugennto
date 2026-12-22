@@ -1,0 +1,1645 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>無限塔 - 2D棒人間アクション対戦ゲーム</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;900&family=Noto+Sans+JP:wght@400;700;900&display=swap" rel="stylesheet" />
+  <style>
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #0f172a;
+      color: #f8fafc;
+      font-family: 'Noto Sans JP', 'Inter', sans-serif;
+      touch-action: manipulation;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+    .game-btn {
+      transition: transform 0.08s ease, filter 0.15s ease, opacity 0.15s ease;
+    }
+    .game-btn:active {
+      transform: scale(0.93);
+    }
+    .ctrl-btn {
+      background: rgba(15, 23, 42, 0.78);
+      border: 2px solid rgba(148, 163, 184, 0.45);
+      box-shadow: 0 6px 18px rgba(0,0,0,0.45);
+      backdrop-filter: blur(6px);
+      touch-action: none;
+    }
+    .ctrl-btn:active, .ctrl-btn.active {
+      transform: scale(0.92);
+      border-color: #fbbf24;
+      background: rgba(30, 41, 59, 0.95);
+    }
+    .safe-bottom {
+      padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+    }
+    .custom-scroll::-webkit-scrollbar { width: 6px; }
+    .custom-scroll::-webkit-scrollbar-track { background: rgba(15,23,42,0.4); border-radius: 999px; }
+    .custom-scroll::-webkit-scrollbar-thumb { background: rgba(148,163,184,0.45); border-radius: 999px; }
+  </style>
+</head>
+<body class="relative w-screen h-screen overflow-hidden bg-slate-950">
+
+  <!-- ゲームキャンバス -->
+  <canvas id="gameCanvas"></canvas>
+
+  <!-- プレイ中 HUD -->
+  <div id="hud" class="hidden pointer-events-none fixed inset-x-0 top-0 z-20 p-2 sm:p-4">
+    <div class="max-w-5xl mx-auto flex flex-col gap-2">
+      <div class="flex items-start justify-between gap-2 sm:gap-4">
+        <!-- プレイヤーHP -->
+        <div class="flex-1 max-w-xs bg-slate-900/80 border border-slate-700/80 rounded-2xl p-2 sm:p-2.5 backdrop-blur">
+          <div class="flex items-center justify-between text-[11px] sm:text-xs font-bold mb-1">
+            <span class="text-sky-300">プレイヤー</span>
+            <span id="playerHpText" class="tabular-nums text-slate-200">100 / 100</span>
+          </div>
+          <div class="w-full h-3 bg-slate-800 rounded-full overflow-hidden border border-slate-700">
+            <div id="playerHpBar" class="h-full bg-gradient-to-r from-emerald-500 to-sky-400 transition-all duration-100" style="width:100%"></div>
+          </div>
+          <!-- 攻撃CT & シールド -->
+          <div class="mt-1.5 grid grid-cols-2 gap-1.5 text-[10px]">
+            <div>
+              <div class="flex justify-between text-slate-400"><span>攻撃CT</span><span id="ctText">OK</span></div>
+              <div class="h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                <div id="ctBar" class="h-full bg-amber-400" style="width:100%"></div>
+              </div>
+            </div>
+            <div>
+              <div class="flex justify-between text-slate-400"><span>盾耐久</span><span id="shieldText">100%</span></div>
+              <div class="h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                <div id="shieldBar" class="h-full bg-cyan-400" style="width:100%"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 階層表示 -->
+        <div class="flex flex-col items-center">
+          <div id="floorLabel" class="px-3 sm:px-5 py-1.5 rounded-2xl bg-slate-900/85 border border-amber-400/50 text-amber-300 font-black text-sm sm:text-lg shadow-lg whitespace-nowrap">
+            第 1 階
+          </div>
+          <div id="awakeTimerBadge" class="hidden mt-1 px-2.5 py-0.5 rounded-full bg-cyan-500/25 border border-cyan-300/60 text-cyan-200 text-[10px] font-bold">
+            開幕覚醒 10.0s
+          </div>
+          <div id="lowHpBadge" class="hidden mt-1 px-2.5 py-0.5 rounded-full bg-rose-500/25 border border-rose-300/60 text-rose-200 text-[10px] font-bold">
+            背水の陣 1.5x
+          </div>
+        </div>
+
+        <!-- 敵HP -->
+        <div class="flex-1 max-w-xs bg-slate-900/80 border border-slate-700/80 rounded-2xl p-2 sm:p-2.5 backdrop-blur">
+          <div class="flex items-center justify-between text-[11px] sm:text-xs font-bold mb-1">
+            <span id="enemyName" class="text-rose-300 truncate">塔の番人</span>
+            <span id="enemyHpText" class="tabular-nums text-slate-200">90 / 90</span>
+          </div>
+          <div class="w-full h-3 bg-slate-800 rounded-full overflow-hidden border border-slate-700">
+            <div id="enemyHpBar" class="h-full bg-gradient-to-r from-rose-600 to-amber-500 transition-all duration-100" style="width:100%"></div>
+          </div>
+          <div class="mt-1.5 flex items-center justify-between text-[10px] text-slate-400">
+            <span id="enemyAtkText">ATK 25</span>
+            <span id="playerCritText">会心 5%/1.20x</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- プレイ中操作ボタン（スマホ＆マウス対応） -->
+  <div id="touchControls" class="hidden fixed inset-x-0 bottom-0 z-20 px-3 sm:px-6 pt-2 safe-bottom pointer-events-none">
+    <div class="max-w-5xl mx-auto flex items-end justify-between gap-2">
+      <!-- 移動 -->
+      <div class="flex items-center gap-2 pointer-events-auto">
+        <button id="btnLeft" class="ctrl-btn w-14 h-14 sm:w-16 sm:h-16 rounded-2xl flex items-center justify-center text-2xl font-black text-slate-100">←</button>
+        <div class="flex flex-col gap-1.5">
+          <button id="btnUp" class="ctrl-btn w-14 h-12 sm:w-16 sm:h-12 rounded-2xl flex items-center justify-center text-xl font-black text-slate-100">↑</button>
+          <button id="btnDown" class="ctrl-btn w-14 h-10 sm:w-16 sm:h-10 rounded-2xl flex items-center justify-center text-lg font-black text-slate-300">↓</button>
+        </div>
+        <button id="btnRight" class="ctrl-btn w-14 h-14 sm:w-16 sm:h-16 rounded-2xl flex items-center justify-center text-2xl font-black text-slate-100">→</button>
+      </div>
+
+      <!-- アクション -->
+      <div class="flex items-center gap-2 sm:gap-3 pointer-events-auto">
+        <button id="btnShield" class="ctrl-btn px-4 sm:px-6 h-14 sm:h-16 rounded-2xl flex flex-col items-center justify-center border-cyan-400/60 text-cyan-200 font-black">
+          <span class="text-lg leading-none">🛡️</span>
+          <span class="text-[11px] mt-0.5">シールド</span>
+        </button>
+        <button id="btnAttack" class="ctrl-btn relative overflow-hidden px-5 sm:px-7 h-16 sm:h-20 rounded-2xl flex flex-col items-center justify-center border-amber-400/80 bg-gradient-to-b from-amber-500/30 to-rose-600/35 text-amber-100 font-black">
+          <span class="text-xl leading-none">⚔️</span>
+          <span class="text-xs mt-0.5">攻撃</span>
+          <div id="btnAttackCdOverlay" class="hidden absolute inset-0 bg-slate-950/70 flex items-center justify-center text-sm font-black text-amber-300 tabular-nums"></div>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- スタート画面 -->
+  <div id="startScreen" class="fixed inset-0 z-30 flex items-center justify-center p-3 sm:p-6 bg-slate-950/90 backdrop-blur-sm overflow-y-auto">
+    <div class="w-full max-w-4xl bg-slate-900/95 border border-slate-700/80 rounded-3xl p-4 sm:p-7 shadow-2xl my-auto">
+      <!-- ヘッダー -->
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-slate-800">
+        <div>
+          <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/15 border border-amber-400/40 text-amber-300 text-xs font-bold mb-2">
+            <span>🗼</span> 2D棒人間アクション対戦
+          </div>
+          <h1 class="text-4xl sm:text-5xl font-black tracking-tight bg-gradient-to-r from-amber-300 via-orange-400 to-rose-400 bg-clip-text text-transparent">
+            無限塔
+          </h1>
+          <p class="text-xs sm:text-sm text-slate-400 mt-1">終わりなき塔を登り、強敵とボスを打ち倒せ。</p>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2 sm:gap-3">
+          <button id="muteBtnStart" class="game-btn px-3 py-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 border border-slate-600/60 text-sm text-slate-200">
+            🔊 効果音 ON
+          </button>
+          <button id="startBtn" class="game-btn px-6 sm:px-8 py-3 rounded-2xl bg-gradient-to-r from-amber-400 via-orange-400 to-rose-500 hover:brightness-110 text-slate-950 font-black text-base sm:text-lg shadow-lg shadow-orange-900/40">
+            挑戦開始
+          </button>
+          <button id="startWrathBtn" class="game-btn px-5 sm:px-6 py-3 rounded-2xl bg-gradient-to-r from-rose-600 via-red-600 to-fuchsia-700 hover:brightness-110 border border-rose-300/60 text-white font-black text-base sm:text-lg shadow-lg shadow-rose-950/60">
+            逆鱗モード
+          </button>
+        </div>
+      </div>
+
+      <!-- 操作説明 & ランキング -->
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mt-5">
+        <div class="rounded-2xl bg-slate-900/70 border border-slate-700/70 p-4 sm:p-5">
+          <h2 class="text-base sm:text-lg font-bold text-sky-300 mb-3 flex items-center gap-2">
+            <span>🎮</span> 操作説明
+          </h2>
+          <ul class="space-y-2 text-xs sm:text-sm text-slate-300">
+            <li><span class="font-bold text-amber-300">← / →</span>：左右に移動</li>
+            <li><span class="font-bold text-amber-300">↑</span>：ジャンプ（台の上に乗れる）</li>
+            <li><span class="font-bold text-amber-300">↓</span>：台から降りる</li>
+            <li><span class="font-bold text-amber-300">攻撃ボタン</span>（Space / Z / J）：近距離攻撃</li>
+            <li><span class="font-bold text-amber-300">シールドボタン</span>（Shift / X / K）：長押しでダメージ軽減（割れると硬直）</li>
+            <li class="pt-1 text-rose-300 font-semibold">※ 逆鱗モードは敵の攻撃力が通常の3倍です。</li>
+          </ul>
+        </div>
+
+        <!-- ランキング -->
+        <div class="rounded-2xl bg-slate-900/70 border border-slate-700/70 p-4 sm:p-5 flex flex-col">
+          <div class="flex items-center justify-between mb-2">
+            <h2 class="text-base sm:text-lg font-bold text-amber-300 flex items-center gap-2">
+              <span>🏆</span> 到達階層ランキング
+            </h2>
+            <span class="text-[11px] text-slate-400">TOP 7</span>
+          </div>
+          <div class="flex gap-2 mb-3">
+            <button id="tabNormalRank" class="flex-1 py-1.5 rounded-xl text-xs font-bold border border-amber-400/60 bg-amber-500/20 text-amber-200">通常モード</button>
+            <button id="tabWrathRank" class="flex-1 py-1.5 rounded-xl text-xs font-bold border border-slate-600/60 bg-slate-800/70 text-slate-300">逆鱗モード</button>
+          </div>
+          <div id="rankingList" class="space-y-1.5 flex-1 text-xs sm:text-sm"></div>
+        </div>
+      </div>
+
+      <!-- 能力紹介 -->
+      <div class="mt-5 rounded-2xl bg-slate-900/70 border border-slate-700/70 p-4 sm:p-5">
+        <h2 class="text-base sm:text-lg font-bold text-emerald-300 mb-3 flex items-center gap-2">
+          <span>✨</span> 登場する能力一覧
+        </h2>
+        <div id="abilityIntroList" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-48 overflow-y-auto custom-scroll pr-1"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 能力選択画面（敵撃破後） -->
+  <div id="upgradeScreen" class="hidden fixed inset-0 z-30 flex items-center justify-center p-3 sm:p-6 bg-slate-950/85 backdrop-blur-sm overflow-y-auto">
+    <div class="w-full max-w-4xl bg-slate-900/95 border border-amber-400/40 rounded-3xl p-5 sm:p-7 shadow-2xl my-auto">
+      <div class="text-center mb-4">
+        <div class="inline-block px-3 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-xs font-bold mb-2">
+          勝利！
+        </div>
+        <h2 id="nextFloorTitle" class="text-2xl sm:text-3xl font-black text-amber-300">次は 第 2 階</h2>
+        <p id="bossHealNote" class="hidden text-xs sm:text-sm text-emerald-300 font-bold mt-1">ボス撃破ボーナス：最大HPの25%回復！</p>
+        <p class="text-xs sm:text-sm text-slate-400 mt-1">強化する能力を1つ選んでください</p>
+      </div>
+
+      <!-- 現在のステータス -->
+      <div id="playerStatsPanel" class="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-5 p-3 rounded-2xl bg-slate-950/70 border border-slate-700/70 text-[11px] sm:text-xs"></div>
+
+      <!-- 3択カード -->
+      <div id="upgradeCards" class="grid grid-cols-1 md:grid-cols-3 gap-3 sm:gap-4"></div>
+    </div>
+  </div>
+
+  <!-- ゲームオーバー画面 -->
+  <div id="gameOverScreen" class="hidden fixed inset-0 z-30 flex items-center justify-center p-4 bg-slate-950/90 backdrop-blur-sm">
+    <div class="w-full max-w-md bg-slate-900/95 border border-rose-500/50 rounded-3xl p-6 text-center shadow-2xl">
+      <div class="text-5xl mb-2">💀</div>
+      <h2 class="text-3xl font-black text-rose-400 mb-2">GAME OVER</h2>
+      <p class="text-slate-400 text-sm mb-3">到達階層</p>
+      <div id="finalFloorText" class="text-3xl font-black text-amber-300 mb-2">第 1 階</div>
+      <div id="newRecordBadge" class="hidden inline-block px-3 py-1 rounded-full bg-amber-500/20 border border-amber-400/60 text-amber-200 text-xs font-bold mb-4">
+        🎉 新記録達成！
+      </div>
+      <p class="text-xs text-slate-400 mb-6">獲得した能力はリセットされ、1階から再挑戦します。</p>
+      <div class="flex flex-col sm:flex-row gap-3">
+        <button id="restartBtn" class="game-btn flex-1 py-3 rounded-2xl bg-gradient-to-r from-amber-400 to-rose-500 text-slate-950 font-black">
+          1階から再挑戦
+        </button>
+        <button id="backToTitleBtn" class="game-btn flex-1 py-3 rounded-2xl bg-slate-800 border border-slate-600 text-slate-200 font-bold">
+          タイトルへ
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      const canvas = document.getElementById('gameCanvas');
+      const ctx = canvas.getContext('2d');
+
+      const STORAGE_KEY = 'infinite_tower_ranking_v2';
+      const STORAGE_KEY_WRATH = 'infinite_tower_ranking_wrath_v1';
+      const MAX_RANKING = 7;
+
+      const startScreen = document.getElementById('startScreen');
+      const hud = document.getElementById('hud');
+      const touchControls = document.getElementById('touchControls');
+      const upgradeScreen = document.getElementById('upgradeScreen');
+      const gameOverScreen = document.getElementById('gameOverScreen');
+      const rankingList = document.getElementById('rankingList');
+      const tabNormalRank = document.getElementById('tabNormalRank');
+      const tabWrathRank = document.getElementById('tabWrathRank');
+      const abilityIntroList = document.getElementById('abilityIntroList');
+      const upgradeCards = document.getElementById('upgradeCards');
+      const playerStatsPanel = document.getElementById('playerStatsPanel');
+      const nextFloorTitle = document.getElementById('nextFloorTitle');
+      const bossHealNote = document.getElementById('bossHealNote');
+      const finalFloorText = document.getElementById('finalFloorText');
+      const newRecordBadge = document.getElementById('newRecordBadge');
+
+      const floorLabel = document.getElementById('floorLabel');
+      const playerHpText = document.getElementById('playerHpText');
+      const playerHpBar = document.getElementById('playerHpBar');
+      const enemyName = document.getElementById('enemyName');
+      const enemyHpText = document.getElementById('enemyHpText');
+      const enemyHpBar = document.getElementById('enemyHpBar');
+      const enemyAtkText = document.getElementById('enemyAtkText');
+      const playerCritText = document.getElementById('playerCritText');
+      const ctText = document.getElementById('ctText');
+      const ctBar = document.getElementById('ctBar');
+      const shieldText = document.getElementById('shieldText');
+      const shieldBar = document.getElementById('shieldBar');
+      const awakeTimerBadge = document.getElementById('awakeTimerBadge');
+      const lowHpBadge = document.getElementById('lowHpBadge');
+      const btnAttackCdOverlay = document.getElementById('btnAttackCdOverlay');
+      const muteBtnStart = document.getElementById('muteBtnStart');
+
+      let width = 1280;
+      let height = 720;
+      let groundY = 600;
+      const GRAVITY = 1550;
+
+      let gameState = 'START';
+      let currentMode = 'NORMAL';
+      let rankingTab = 'NORMAL';
+      let currentFloor = 1;
+      let floorElapsed = 0;
+      let muted = false;
+      let audioCtx = null;
+
+      let player = null;
+      let enemy = null;
+      let platforms = [];
+      let particles = [];
+      let floatingTexts = [];
+      let slashEffects = [];
+      let ringEffects = [];
+
+      const keys = { left: false, right: false, up: false, down: false, shield: false };
+
+      function ensureAudio() {
+        if (muted) return;
+        try {
+          if (!audioCtx) {
+            const AC = window.AudioContext || window.webkitAudioContext;
+            if (AC) audioCtx = new AC();
+          }
+          if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+        } catch {}
+      }
+
+      function playTone(freq, duration = 0.08, type = 'triangle', vol = 0.08, slide = 0) {
+        if (muted || !audioCtx) return;
+        try {
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = type;
+          osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+          if (slide !== 0) {
+            osc.frequency.exponentialRampToValueAtTime(Math.max(40, freq + slide), audioCtx.currentTime + duration);
+          }
+          gain.gain.setValueAtTime(vol, audioCtx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start();
+          osc.stop(audioCtx.currentTime + duration);
+        } catch {}
+      }
+
+      function resize() {
+        width = window.innerWidth;
+        height = window.innerHeight;
+        canvas.width = Math.max(1, Math.floor(width * Math.min(window.devicePixelRatio || 1, 2)));
+        canvas.height = Math.max(1, Math.floor(height * Math.min(window.devicePixelRatio || 1, 2)));
+        ctx.setTransform(Math.min(window.devicePixelRatio || 1, 2), 0, 0, Math.min(window.devicePixelRatio || 1, 2), 0, 0);
+        groundY = height - (width < 640 ? 155 : 135);
+        if (gameState === 'PLAYING' || gameState === 'UPGRADE') {
+          generatePlatforms(currentFloor);
+          if (player && player.y > groundY) player.y = groundY;
+          if (enemy && enemy.y > groundY) enemy.y = groundY;
+        }
+      }
+      window.addEventListener('resize', resize);
+
+      function loadRanking(mode = rankingTab) {
+        try {
+          const key = mode === 'WRATH' ? STORAGE_KEY_WRATH : STORAGE_KEY;
+          const raw = localStorage.getItem(key);
+          const parsed = raw ? JSON.parse(raw) : [];
+          return Array.isArray(parsed) ? parsed : [];
+        } catch {
+          return [];
+        }
+      }
+
+      function saveRanking(floor, mode = currentMode) {
+        const list = loadRanking(mode);
+        const prevBest = list.length > 0 ? list[0].floor : 0;
+        const isNewRecord = floor > prevBest;
+        const now = new Date();
+        const dateStr = `${now.getMonth() + 1}/${now.getDate()}`;
+        list.push({ floor, date: dateStr });
+        list.sort((a, b) => b.floor - a.floor);
+        const trimmed = list.slice(0, MAX_RANKING);
+        try {
+          const key = mode === 'WRATH' ? STORAGE_KEY_WRATH : STORAGE_KEY;
+          localStorage.setItem(key, JSON.stringify(trimmed));
+        } catch {}
+        return isNewRecord;
+      }
+
+      function renderRanking(mode = rankingTab) {
+        rankingTab = mode;
+        if (tabNormalRank && tabWrathRank) {
+          tabNormalRank.className = mode === 'NORMAL'
+            ? 'flex-1 py-1.5 rounded-xl text-xs font-bold border border-amber-400/60 bg-amber-500/20 text-amber-200'
+            : 'flex-1 py-1.5 rounded-xl text-xs font-bold border border-slate-600/60 bg-slate-800/70 text-slate-300';
+          tabWrathRank.className = mode === 'WRATH'
+            ? 'flex-1 py-1.5 rounded-xl text-xs font-bold border border-rose-400/60 bg-rose-500/25 text-rose-200'
+            : 'flex-1 py-1.5 rounded-xl text-xs font-bold border border-slate-600/60 bg-slate-800/70 text-slate-300';
+        }
+        const list = loadRanking(mode);
+        if (list.length === 0) {
+          rankingList.innerHTML = `<div class="text-slate-400 text-center py-6">${mode === 'WRATH' ? '逆鱗モード' : '通常モード'}の記録がありません。まずは挑戦しよう！</div>`;
+          return;
+        }
+        rankingList.innerHTML = list.map((item, idx) => {
+          const medal = idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `${idx + 1}.`;
+          return `
+            <div class="flex items-center justify-between px-3 py-1.5 rounded-xl bg-slate-800/70 border border-slate-700/60">
+              <div class="flex items-center gap-2 font-bold text-slate-200">
+                <span class="w-6 text-center">${medal}</span>
+                <span class="text-amber-300 tabular-nums">第 ${item.floor} 階</span>
+              </div>
+              <span class="text-[11px] text-slate-400">${item.date || ''}</span>
+            </div>
+          `;
+        }).join('');
+      }
+
+      function createInitialPlayer() {
+        return {
+          x: Math.max(90, width * 0.22),
+          y: groundY,
+          vx: 0,
+          vy: 0,
+          facing: 1,
+          onGround: true,
+          dropTimer: 0,
+          hp: 100,
+          maxHp: 100,
+          attack: 22,
+          speedMult: 1.0,
+          baseSpeed: 295,
+          jumpMult: 1.0,
+          baseJump: 610,
+          rangeMult: 1.0,
+          baseRange: 88,
+          attackDuration: 0.22,
+          attackTimer: 0,
+          attackCooldown: 1.0,
+          attackCooldownBase: 1.25,
+          hitDone: false,
+          secondHitPending: false,
+          secondHitTimer: 0,
+          shielding: false,
+          shieldReduction: 0.50,
+          shieldMax: 2.2,
+          shieldEnergy: 2.2,
+          shieldBrokenTimer: 0,
+          knockbackMult: 1.0,
+          critRate: 0.05,
+          critMult: 1.20,
+          regenRate: 0,
+          lowHpPower: false,
+          doubleStrike: false,
+          openingAwaken: false,
+          emergencyHeal: false,
+          emergencyHealUsed: false,
+          perfectGuard: false,
+          hitHaste: false,
+          hitHasteTimer: 0,
+          shockwaveLanding: false,
+          phoenixRevive: false,
+          phoenixUsed: false,
+          lifeStealMaxHp: false,
+          hurtTimer: 0,
+          walkPhase: 0
+        };
+      }
+
+      const UPGRADE_POOL = [
+        {
+          id: 'hp', icon: '❤️', name: '体力強化', rarity: 'COMMON', weight: 1.0,
+          desc: '最大HP +25（現在HPも+25）',
+          canPick: () => true,
+          apply: (p) => { p.maxHp += 25; p.hp = Math.min(p.maxHp, p.hp + 25); }
+        },
+        {
+          id: 'atk', icon: '⚔️', name: '攻撃力強化', rarity: 'COMMON', weight: 1.0,
+          desc: '攻撃力 +10',
+          canPick: () => true,
+          apply: (p) => { p.attack += 10; }
+        },
+        {
+          id: 'spd', icon: '👟', name: '移動速度上昇', rarity: 'COMMON', weight: 0.9,
+          desc: '移動速度 +5%（上限 2.0倍）',
+          canPick: (p) => p.speedMult < 2.0,
+          apply: (p) => { p.speedMult = Math.min(2.0, +(p.speedMult + 0.05).toFixed(2)); }
+        },
+        {
+          id: 'jump', icon: '🦘', name: '跳躍力強化', rarity: 'COMMON', weight: 0.85,
+          desc: 'ジャンプ力 +8%（上限 1.6倍）',
+          canPick: (p) => p.jumpMult < 1.6,
+          apply: (p) => { p.jumpMult = Math.min(1.6, +(p.jumpMult + 0.08).toFixed(2)); }
+        },
+        {
+          id: 'range', icon: '🗡️', name: '攻撃射程拡大', rarity: 'COMMON', weight: 0.9,
+          desc: '攻撃リーチ +12%（上限 1.8倍）',
+          canPick: (p) => p.rangeMult < 1.8,
+          apply: (p) => { p.rangeMult = Math.min(1.8, +(p.rangeMult + 0.12).toFixed(2)); }
+        },
+        {
+          id: 'ct', icon: '⏱️', name: '攻撃間隔短縮', rarity: 'COMMON', weight: 0.9,
+          desc: '攻撃クールタイム -0.08s（下限 0.45s）',
+          canPick: (p) => p.attackCooldownBase > 0.45,
+          apply: (p) => { p.attackCooldownBase = Math.max(0.45, +(p.attackCooldownBase - 0.08).toFixed(2)); }
+        },
+        {
+          id: 'shield_red', icon: '🛡️', name: 'シールド軽減強化', rarity: 'COMMON', weight: 0.85,
+          desc: '盾のダメージ軽減率 +5%（上限 75%）',
+          canPick: (p) => p.shieldReduction < 0.75,
+          apply: (p) => { p.shieldReduction = Math.min(0.75, +(p.shieldReduction + 0.05).toFixed(2)); }
+        },
+        {
+          id: 'shield_dur', icon: '🔷', name: 'シールド耐久強化', rarity: 'COMMON', weight: 0.85,
+          desc: '盾の最大耐久時間 +1.0秒（上限 9.0秒）',
+          canPick: (p) => p.shieldMax < 9.0,
+          apply: (p) => {
+            p.shieldMax = Math.min(9.0, +(p.shieldMax + 1.0).toFixed(1));
+            p.shieldEnergy = p.shieldMax;
+          }
+        },
+        {
+          id: 'kb', icon: '💥', name: 'ノックバック強化', rarity: 'COMMON', weight: 0.8,
+          desc: '敵を吹き飛ばす力 +15%（上限 2.2倍）',
+          canPick: (p) => p.knockbackMult < 2.2,
+          apply: (p) => { p.knockbackMult = Math.min(2.2, +(p.knockbackMult + 0.15).toFixed(2)); }
+        },
+        {
+          id: 'crit_rate', icon: '🎯', name: '会心率上昇', rarity: 'COMMON', weight: 0.85,
+          desc: 'クリティカル率 +7%（上限 65%）',
+          canPick: (p) => p.critRate < 0.65,
+          apply: (p) => { p.critRate = Math.min(0.65, +(p.critRate + 0.07).toFixed(2)); }
+        },
+        {
+          id: 'crit_mult', icon: '⚡', name: '会心威力上昇', rarity: 'COMMON', weight: 0.85,
+          desc: 'クリティカル倍率 +0.20x（上限 3.00x）',
+          canPick: (p) => p.critMult < 3.0,
+          apply: (p) => { p.critMult = Math.min(3.0, +(p.critMult + 0.20).toFixed(2)); }
+        },
+        {
+          id: 'regen', icon: '🌿', name: '自動回復', rarity: 'COMMON',
+          weight: () => currentFloor <= 10 ? 1.65 : 0.85,
+          desc: '毎秒HP回復 +0.5/s（10階までは出現率アップ）',
+          canPick: () => true,
+          apply: (p) => { p.regenRate = +(p.regenRate + 0.5).toFixed(1); }
+        },
+        {
+          id: 'heal_30', icon: '🧪', name: '応急処置', rarity: 'COMMON',
+          weight: (p) => (p.hp / p.maxHp) <= 0.25 ? 1.8 : 0.28,
+          desc: '最大HPの30%を回復（HP25%以下で出現率大幅アップ）',
+          canPick: (p) => p.hp < p.maxHp,
+          apply: (p) => { p.hp = Math.min(p.maxHp, Math.round(p.hp + p.maxHp * 0.30)); }
+        },
+        {
+          id: 'low_hp_power', icon: '🔥', name: '【稀】背水の陣', rarity: 'RARE', weight: 0.22,
+          desc: 'HP25%以下のとき、攻撃力が1.5倍になる',
+          canPick: (p) => !p.lowHpPower,
+          apply: (p) => { p.lowHpPower = true; }
+        },
+        {
+          id: 'double_strike', icon: '⚔️', name: '【稀】二段斬り', rarity: 'RARE', weight: 0.22,
+          desc: '攻撃命中時、50%の確率でもう1回追撃する',
+          canPick: (p) => !p.doubleStrike,
+          apply: (p) => { p.doubleStrike = true; }
+        },
+        {
+          id: 'opening_awaken', icon: '🌟', name: '【稀】開幕覚醒', rarity: 'RARE', weight: 0.22,
+          desc: '各階層開始から10秒間、攻撃力が2.0倍になる',
+          canPick: (p) => !p.openingAwaken,
+          apply: (p) => { p.openingAwaken = true; }
+        },
+        {
+          id: 'shockwave_landing', icon: '🌊', name: '【稀】衝撃波着地', rarity: 'RARE', weight: 0.22,
+          desc: 'ジャンプ着地時に近くの敵へ攻撃力の1/2の衝撃波',
+          canPick: (p) => !p.shockwaveLanding,
+          apply: (p) => { p.shockwaveLanding = true; }
+        },
+        {
+          id: 'perfect_guard', icon: '🛡️', name: '【稀】鉄壁の閃き', rarity: 'RARE', weight: 0.22,
+          desc: 'シールドで防いだ時、20%の確率でダメージを95%カット',
+          canPick: (p) => !p.perfectGuard,
+          apply: (p) => { p.perfectGuard = true; }
+        },
+        {
+          id: 'hit_haste', icon: '💨', name: '【稀】被弾加速', rarity: 'RARE', weight: 0.22,
+          desc: 'ダメージを受けた時、1秒間移動速度 +15%',
+          canPick: (p) => !p.hitHaste,
+          apply: (p) => { p.hitHaste = true; p.hitHasteTimer = 0; }
+        },
+        {
+          id: 'phoenix', icon: '🦚', name: '【超稀】不死鳥の加護', rarity: 'ULTRA', weight: 0.08,
+          desc: '倒された時、1度だけHP50%で復活',
+          canPick: (p) => !p.phoenixRevive,
+          apply: (p) => { p.phoenixRevive = true; p.phoenixUsed = false; }
+        },
+        {
+          id: 'life_steal_max_hp', icon: '💖', name: '【超稀】魂の器', rarity: 'ULTRA', weight: 0.08,
+          desc: '敵撃破時、最大HPが +15 される（現在HPも+15）',
+          canPick: (p) => !p.lifeStealMaxHp,
+          apply: (p) => { p.lifeStealMaxHp = true; }
+        }
+      ];
+
+      function renderAbilityIntro() {
+        abilityIntroList.innerHTML = UPGRADE_POOL.map(u => {
+          const badge = u.rarity === 'ULTRA'
+            ? 'border-fuchsia-400/60 bg-fuchsia-950/35'
+            : u.rarity === 'RARE'
+            ? 'border-cyan-400/50 bg-cyan-950/30'
+            : 'border-slate-700/70 bg-slate-800/55';
+          return `
+            <div class="p-2.5 rounded-xl border ${badge}">
+              <div class="text-xs font-bold text-slate-100 flex items-center gap-1.5">
+                <span>${u.icon}</span><span class="truncate">${u.name}</span>
+              </div>
+              <div class="text-[11px] text-slate-400 mt-0.5">${u.desc}</div>
+            </div>
+          `;
+        }).join('');
+      }
+
+      function generatePlatforms(floor) {
+        platforms = [];
+        const seed = floor * 9301 + 49297;
+        const rand = (i) => ((Math.sin(seed + i * 78.233) * 43758.5453) % 1 + 1) % 1;
+        const count = 2 + Math.floor(rand(1) * 3); // 2〜4個
+        const playableW = Math.max(260, width - 120);
+        for (let i = 0; i < count; i++) {
+          const pw = Math.min(220, Math.max(110, width * (0.14 + rand(i + 10) * 0.09)));
+          const px = 60 + rand(i + 20) * (playableW - pw);
+          const layer = i % 2 === 0 ? 1 : 2;
+          const py = groundY - (layer === 1 ? 105 + rand(i + 30) * 40 : 205 + rand(i + 40) * 45);
+          platforms.push({ x: px, y: Math.max(150, py), w: pw, h: 14 });
+        }
+      }
+
+      function spawnEnemy(floor) {
+        const isBoss = floor % 10 === 0;
+        const tier = Math.floor((floor - 1) / 100);
+        const tierHpMult = Math.pow(1.65, tier);
+        const tierAtkMult = Math.pow(1.45, tier);
+        const baseHp = (72 + (floor - 1) * 28) * tierHpMult;
+        const hp = Math.round(isBoss ? baseHp * 2.15 : baseHp);
+        const baseAtk = (20 + Math.floor((floor - 1) * 2.9)) * tierAtkMult;
+        const wrathMult = currentMode === 'WRATH' ? 3 : 1;
+        const attack = Math.round((isBoss ? baseAtk * 1.4 : baseAtk) * wrathMult);
+        const speed = Math.min(410, (175 + (floor - 1) * 3.5 + tier * 18) * (isBoss ? 0.90 : 1));
+        return {
+          x: Math.min(width - 90, width * 0.78),
+          y: groundY,
+          vx: 0,
+          vy: 0,
+          facing: -1,
+          onGround: true,
+          dropTimer: 0,
+          isBoss,
+          scale: isBoss ? 1.28 : 1.0,
+          name: isBoss ? `階層ボス Lv.${floor}` : `塔の番人 Lv.${floor}`,
+          hp,
+          maxHp: hp,
+          attack,
+          speed,
+          range: isBoss ? 102 : 84,
+          regenRate: floor >= 50 ? +(1.0 + (floor - 50) * 0.15).toFixed(1) * (isBoss ? 1.5 : 1) : 0,
+          attackTimer: 0,
+          attackCooldown: 0.9,
+          attackCooldownBase: Math.max(0.65, (isBoss ? 1.15 : 1.35) - floor * 0.008),
+          hitDone: false,
+          shielding: false,
+          shieldTimer: 0,
+          shieldCooldown: 0.7,
+          aiTimer: 0.25,
+          aiAction: 'CHASE',
+          critRate: isBoss ? 0.12 : 0.05,
+          critMult: isBoss ? 1.35 : 1.20,
+          hurtTimer: 0,
+          walkPhase: 0
+        };
+      }
+
+      function addFloatingText(x, y, text, color = '#fff', size = 18) {
+        floatingTexts.push({ x, y, text, color, size, life: 0.85, maxLife: 0.85, vy: -55 });
+      }
+
+      function addParticles(x, y, color, count = 10, speed = 170) {
+        for (let i = 0; i < count; i++) {
+          const a = Math.random() * Math.PI * 2;
+          const sp = speed * (0.35 + Math.random() * 0.85);
+          particles.push({
+            x, y,
+            vx: Math.cos(a) * sp,
+            vy: Math.sin(a) * sp - 40,
+            color,
+            life: 0.35 + Math.random() * 0.25,
+            maxLife: 0.6,
+            size: 2.5 + Math.random() * 3.5
+          });
+        }
+      }
+
+      function getPlayerEffectiveAttack() {
+        let atk = player.attack;
+        if (player.lowHpPower && (player.hp / player.maxHp) <= 0.25) atk *= 1.5;
+        if (player.openingAwaken && floorElapsed <= 10.0) atk *= 2.0;
+        return atk;
+      }
+
+      function updateHud() {
+        if (!player) return;
+        playerHpText.textContent = `${Math.ceil(player.hp)} / ${player.maxHp}`;
+        playerHpBar.style.width = `${Math.max(0, Math.min(100, (player.hp / player.maxHp) * 100))}%`;
+
+        const ctRatio = player.attackCooldownBase > 0 ? 1 - (player.attackCooldown / player.attackCooldownBase) : 1;
+        ctBar.style.width = `${Math.max(0, Math.min(100, ctRatio * 100))}%`;
+        ctText.textContent = player.attackCooldown > 0 ? `${player.attackCooldown.toFixed(1)}s` : 'OK';
+
+        if (player.attackCooldown > 0) {
+          btnAttackCdOverlay.classList.remove('hidden');
+          btnAttackCdOverlay.textContent = player.attackCooldown.toFixed(1);
+        } else {
+          btnAttackCdOverlay.classList.add('hidden');
+        }
+
+        const shdRatio = player.shieldEnergy / player.shieldMax;
+        shieldBar.style.width = `${Math.max(0, Math.min(100, shdRatio * 100))}%`;
+        shieldBar.className = player.shieldBrokenTimer > 0 ? 'h-full bg-rose-500' : 'h-full bg-cyan-400';
+        shieldText.textContent = player.shieldBrokenTimer > 0 ? '破壊!' : `${Math.round(shdRatio * 100)}%`;
+
+        playerCritText.textContent = `会心 ${Math.round(player.critRate * 100)}%/${player.critMult.toFixed(2)}x`;
+        floorLabel.textContent = currentMode === 'WRATH' ? `逆鱗 第 ${currentFloor} 階` : `第 ${currentFloor} 階`;
+
+        if (enemy) {
+          enemyName.textContent = enemy.name;
+          enemyHpText.textContent = `${Math.ceil(enemy.hp)} / ${enemy.maxHp}`;
+          enemyHpBar.style.width = `${Math.max(0, Math.min(100, (enemy.hp / enemy.maxHp) * 100))}%`;
+          enemyAtkText.textContent = `ATK ${enemy.attack}`;
+        }
+
+        if (player.openingAwaken && floorElapsed <= 10.0) {
+          awakeTimerBadge.classList.remove('hidden');
+          awakeTimerBadge.textContent = `開幕覚醒 ${(10.0 - floorElapsed).toFixed(1)}s`;
+        } else {
+          awakeTimerBadge.classList.add('hidden');
+        }
+
+        if (player.lowHpPower && (player.hp / player.maxHp) <= 0.25) {
+          lowHpBadge.classList.remove('hidden');
+        } else {
+          lowHpBadge.classList.add('hidden');
+        }
+      }
+
+      function startFloor(floor) {
+        currentFloor = floor;
+        floorElapsed = 0;
+        generatePlatforms(floor);
+        enemy = spawnEnemy(floor);
+        player.x = Math.max(85, width * 0.22);
+        player.y = groundY;
+        player.vx = 0;
+        player.vy = 0;
+        player.facing = 1;
+        player.onGround = true;
+        player.attackTimer = 0;
+        player.attackCooldown = 0;
+        player.shieldEnergy = player.shieldMax;
+        player.shieldBrokenTimer = 0;
+        player.emergencyHealUsed = false;
+        particles = [];
+        floatingTexts = [];
+        slashEffects = [];
+        ringEffects = [];
+        gameState = 'PLAYING';
+        updateHud();
+      }
+
+      function startNewGame(mode = currentMode) {
+        ensureAudio();
+        currentMode = mode;
+        player = createInitialPlayer();
+        startScreen.classList.add('hidden');
+        upgradeScreen.classList.add('hidden');
+        gameOverScreen.classList.add('hidden');
+        hud.classList.remove('hidden');
+        touchControls.classList.remove('hidden');
+        startFloor(1);
+      }
+
+      function triggerPlayerAttack() {
+        if (gameState !== 'PLAYING' || !player) return;
+        if (player.shieldBrokenTimer > 0 || player.shielding) return;
+        if (player.attackCooldown > 0 || player.attackTimer > 0) return;
+        player.attackTimer = player.attackDuration;
+        player.attackCooldown = player.attackCooldownBase;
+        player.hitDone = false;
+        player.secondHitPending = player.doubleStrike && Math.random() < 0.50;
+        player.secondHitTimer = 0;
+        playTone(300, 0.08, 'sawtooth', 0.07, -140);
+      }
+
+      function dealDamageToEnemy(isSecondHit = false) {
+        const isCrit = Math.random() < player.critRate;
+        let dmg = getPlayerEffectiveAttack() * (isCrit ? player.critMult : 1);
+        if (enemy.shielding) dmg *= 0.70; // 敵シールドは30%軽減
+        dmg = Math.max(1, Math.round(dmg));
+        enemy.hp = Math.max(0, enemy.hp - dmg);
+        enemy.hurtTimer = 0.16;
+
+        const dir = enemy.x >= player.x ? 1 : -1;
+        const kb = (enemy.isBoss ? 190 : 270) * player.knockbackMult;
+        enemy.vx = dir * kb;
+        enemy.vy = Math.min(enemy.vy, -140 * Math.min(1.8, player.knockbackMult));
+        enemy.onGround = false;
+
+        slashEffects.push({
+          x: enemy.x, y: enemy.y - 44 * enemy.scale,
+          dir, life: 0.2, maxLife: 0.2,
+          color: isSecondHit ? '#22d3ee' : (isCrit ? '#fbbf24' : '#f8fafc')
+        });
+        addParticles(enemy.x, enemy.y - 44 * enemy.scale, isSecondHit ? '#22d3ee' : (isCrit ? '#fbbf24' : '#fb7185'), isCrit ? 16 : 9, isCrit ? 240 : 160);
+        addFloatingText(
+          enemy.x + (Math.random() * 24 - 12),
+          enemy.y - 82 * enemy.scale,
+          `${isCrit ? 'CRIT! ' : ''}${dmg}${enemy.shielding ? ' (防)' : ''}`,
+          isSecondHit ? '#67e8f9' : (isCrit ? '#fde047' : '#ffffff'),
+          isCrit ? 22 : 17
+        );
+        playTone(isCrit ? 620 : 210, 0.09, isCrit ? 'square' : 'triangle', 0.09, isCrit ? 180 : -80);
+      }
+
+      function dealDamageToPlayer() {
+        let dmg = enemy.attack;
+        let blocked = false;
+        let perfectBlocked = false;
+        if (player.shielding && player.shieldBrokenTimer <= 0) {
+          if (player.perfectGuard && Math.random() < 0.20) {
+            dmg *= 0.05;
+            perfectBlocked = true;
+          } else {
+            dmg *= (1 - player.shieldReduction);
+          }
+          blocked = true;
+        }
+        dmg = Math.max(1, Math.round(dmg));
+        player.hp = Math.max(0, player.hp - dmg);
+        player.hurtTimer = 0.16;
+        if (player.hitHaste) {
+          player.hitHasteTimer = 1.0;
+          ringEffects.push({ x: player.x, y: player.y - 42, r: 10, maxR: 68, life: 0.35, maxLife: 0.35, color: '#22d3ee' });
+          addParticles(player.x, player.y - 42, '#67e8f9', 14, 210);
+          addFloatingText(player.x, player.y - 104, '加速！', '#67e8f9', 16);
+        }
+
+        const dir = player.x >= enemy.x ? 1 : -1;
+        player.vx = dir * (blocked ? 150 : 240);
+        if (!blocked) {
+          player.vy = -120;
+          player.onGround = false;
+        }
+
+        addParticles(player.x, player.y - 44, perfectBlocked ? '#fde047' : (blocked ? '#38bdf8' : '#f43f5e'), perfectBlocked ? 16 : (blocked ? 8 : 12), perfectBlocked ? 220 : 160);
+        slashEffects.push({
+          x: player.x,
+          y: player.y - 44,
+          dir: enemy.facing,
+          life: 0.22,
+          maxLife: 0.22,
+          color: perfectBlocked ? '#fde047' : (blocked ? '#38bdf8' : (enemy.isBoss ? '#c084fc' : '#fb7185'))
+        });
+        addFloatingText(
+          player.x,
+          player.y - 82,
+          perfectBlocked ? `PERFECT! -${dmg}` : (blocked ? `GUARD -${dmg}` : `-${dmg}`),
+          perfectBlocked ? '#fde047' : (blocked ? '#7dd3fc' : '#fb7185'),
+          perfectBlocked ? 22 : 18
+        );
+        playTone(perfectBlocked ? 680 : (blocked ? 420 : 150), 0.09, 'triangle', 0.09, perfectBlocked ? 180 : -60);
+
+        if (player.hp <= 0) {
+          if (player.phoenixRevive && !player.phoenixUsed) {
+            player.phoenixUsed = true;
+            player.hp = Math.round(player.maxHp * 0.5);
+            ringEffects.push({ x: player.x, y: player.y - 42, r: 16, maxR: 130, life: 0.65, maxLife: 0.65, color: '#fbbf24' });
+            addParticles(player.x, player.y - 42, '#f472b6', 24, 280);
+            addParticles(player.x, player.y - 42, '#fde047', 20, 240);
+            addFloatingText(player.x, player.y - 100, '不死鳥復活！', '#fde047', 24);
+            playTone(520, 0.35, 'triangle', 0.12, 420);
+          } else {
+            triggerGameOver();
+          }
+        }
+      }
+
+      function pickUpgrades() {
+        const available = UPGRADE_POOL.filter(u => u.canPick(player));
+        const chosen = [];
+        const pool = [...available];
+        while (chosen.length < 3 && pool.length > 0) {
+          const weights = pool.map(u => typeof u.weight === 'function' ? u.weight(player) : u.weight);
+          const total = weights.reduce((a, b) => a + b, 0);
+          let r = Math.random() * total;
+          let idx = 0;
+          for (let i = 0; i < weights.length; i++) {
+            r -= weights[i];
+            if (r <= 0) { idx = i; break; }
+          }
+          chosen.push(pool.splice(idx, 1)[0]);
+        }
+        return chosen;
+      }
+
+      function openUpgradeScreen() {
+        gameState = 'UPGRADE';
+        keys.left = keys.right = keys.up = keys.down = keys.shield = false;
+        player.shielding = false;
+
+        const clearedBoss = currentFloor % 10 === 0;
+        if (clearedBoss) {
+          player.hp = Math.min(player.maxHp, Math.round(player.hp + player.maxHp * 0.25));
+          bossHealNote.classList.remove('hidden');
+        } else {
+          bossHealNote.classList.add('hidden');
+        }
+
+        nextFloorTitle.textContent = `次は 第 ${currentFloor + 1} 階`;
+        playerStatsPanel.innerHTML = [
+          ['HP', `${Math.ceil(player.hp)} / ${player.maxHp}`],
+          ['攻撃力', `${player.attack}`],
+          ['移動速度', `x${player.speedMult.toFixed(2)}`],
+          ['攻撃射程', `x${player.rangeMult.toFixed(2)}`],
+          ['攻撃CT', `${player.attackCooldownBase.toFixed(2)}s`],
+          ['盾軽減率', `${Math.round(player.shieldReduction * 100)}%`],
+          ['会心率/倍率', `${Math.round(player.critRate * 100)}% / x${player.critMult.toFixed(2)}`],
+          ['ノックバック', `x${player.knockbackMult.toFixed(2)}`],
+          ['自動回復', `${player.regenRate.toFixed(1)}/s`]
+        ].map(([k, v]) => `
+          <div class="rounded-xl bg-slate-900/90 border border-slate-700/60 px-2.5 py-1.5 flex justify-between">
+            <span class="text-slate-400">${k}</span>
+            <span class="font-bold text-slate-100 tabular-nums">${v}</span>
+          </div>
+        `).join('');
+
+        const choices = pickUpgrades();
+        upgradeCards.innerHTML = '';
+        choices.forEach(u => {
+          const border = u.rarity === 'ULTRA'
+            ? 'border-fuchsia-400/80 from-fuchsia-950/70 to-slate-900'
+            : u.rarity === 'RARE'
+            ? 'border-cyan-400/70 from-cyan-950/60 to-slate-900'
+            : 'border-slate-700 hover:border-amber-400/80 from-slate-800/80 to-slate-900';
+          const btn = document.createElement('button');
+          btn.className = `game-btn text-left p-4 rounded-2xl border bg-gradient-to-b ${border} shadow-lg flex flex-col gap-2`;
+          btn.innerHTML = `
+            <div class="text-3xl">${u.icon}</div>
+            <div class="text-base font-black text-slate-100">${u.name}</div>
+            <div class="text-xs text-slate-300 leading-relaxed">${u.desc}</div>
+          `;
+          btn.addEventListener('click', () => {
+            u.apply(player);
+            upgradeScreen.classList.add('hidden');
+            startFloor(currentFloor + 1);
+          });
+          upgradeCards.appendChild(btn);
+        });
+
+        upgradeScreen.classList.remove('hidden');
+        updateHud();
+      }
+
+      function triggerGameOver() {
+        gameState = 'GAMEOVER';
+        keys.left = keys.right = keys.up = keys.down = keys.shield = false;
+        player.shielding = false;
+        hud.classList.add('hidden');
+        touchControls.classList.add('hidden');
+
+        const isNewRecord = saveRanking(currentFloor, currentMode);
+        finalFloorText.textContent = `${currentMode === 'WRATH' ? '逆鱗 ' : ''}第 ${currentFloor} 階`;
+        newRecordBadge.classList.toggle('hidden', !isNewRecord);
+        gameOverScreen.classList.remove('hidden');
+      }
+
+      function updateEntityPhysics(ent, dt) {
+        const prevY = ent.y;
+        ent.vy += GRAVITY * dt;
+        ent.x += ent.vx * dt;
+        ent.y += ent.vy * dt;
+
+        ent.onGround = false;
+        if (ent.dropTimer > 0) ent.dropTimer -= dt;
+
+        if (ent.vy >= 0 && ent.dropTimer <= 0) {
+          for (const p of platforms) {
+            if (ent.x >= p.x - 10 && ent.x <= p.x + p.w + 10 && prevY <= p.y + 8 && ent.y >= p.y) {
+              ent.y = p.y;
+              ent.vy = 0;
+              ent.onGround = true;
+              break;
+            }
+          }
+        }
+        if (ent.y >= groundY) {
+          ent.y = groundY;
+          ent.vy = 0;
+          ent.onGround = true;
+        }
+        const pad = 28;
+        if (ent.x < pad) { ent.x = pad; ent.vx = Math.max(0, ent.vx); }
+        if (ent.x > width - pad) { ent.x = width - pad; ent.vx = Math.min(0, ent.vx); }
+      }
+
+      function update(dt) {
+        if (gameState !== 'PLAYING' || !player || !enemy) return;
+        floorElapsed += dt;
+
+        if (player.regenRate > 0 && player.hp < player.maxHp) {
+          player.hp = Math.min(player.maxHp, player.hp + player.regenRate * dt);
+        }
+
+        if (player.attackCooldown > 0) player.attackCooldown = Math.max(0, player.attackCooldown - dt);
+        if (player.hurtTimer > 0) player.hurtTimer -= dt;
+        if (player.hitHasteTimer > 0) player.hitHasteTimer = Math.max(0, player.hitHasteTimer - dt);
+
+        // シールド処理
+        if (player.shieldBrokenTimer > 0) {
+          player.shieldBrokenTimer = Math.max(0, player.shieldBrokenTimer - dt);
+          player.shielding = false;
+          if (player.shieldBrokenTimer <= 0) player.shieldEnergy = player.shieldMax * 0.5;
+        } else if (keys.shield && player.shieldEnergy > 0) {
+          player.shielding = true;
+          player.shieldEnergy = Math.max(0, player.shieldEnergy - dt);
+          if (player.shieldEnergy <= 0) {
+            player.shieldBrokenTimer = 1.6;
+            player.shielding = false;
+            addFloatingText(player.x, player.y - 95, 'シールド破壊！', '#f43f5e', 20);
+            addParticles(player.x, player.y - 44, '#38bdf8', 18, 220);
+          }
+        } else {
+          player.shielding = false;
+          player.shieldEnergy = Math.min(player.shieldMax, player.shieldEnergy + dt * 0.65);
+        }
+
+        // プレイヤー移動
+        const canMove = player.shieldBrokenTimer <= 0;
+        const hasteMult = player.hitHasteTimer > 0 ? 1.15 : 1.0;
+        const targetSpeed = player.baseSpeed * player.speedMult * hasteMult * (player.shielding ? 0.35 : 1);
+        if (canMove) {
+          if (keys.left && !keys.right) {
+            player.vx = -targetSpeed;
+            player.facing = -1;
+            player.walkPhase += dt * 12;
+          } else if (keys.right && !keys.left) {
+            player.vx = targetSpeed;
+            player.facing = 1;
+            player.walkPhase += dt * 12;
+          } else {
+            player.vx *= Math.pow(0.001, dt);
+          }
+          if (keys.up && player.onGround) {
+            player.vy = -player.baseJump * player.jumpMult;
+            player.onGround = false;
+            playTone(260, 0.08, 'sine', 0.05, 140);
+          }
+          if (keys.down && player.onGround && player.y < groundY - 4) {
+            player.dropTimer = 0.25;
+            player.onGround = false;
+          }
+        } else {
+          player.vx *= Math.pow(0.001, dt);
+        }
+
+        // プレイヤー攻撃判定
+        if (player.attackTimer > 0) {
+          player.attackTimer -= dt;
+          const dx = enemy.x - player.x;
+          const dy = Math.abs(enemy.y - player.y);
+          const range = player.baseRange * player.rangeMult;
+          const inFront = (player.facing === 1 && dx >= -18 && dx <= range) || (player.facing === -1 && dx <= 18 && dx >= -range);
+          if (!player.hitDone && inFront && dy < 80 * enemy.scale) {
+            player.hitDone = true;
+            dealDamageToEnemy(false);
+            if (player.secondHitPending) {
+              player.secondHitTimer = 0.14;
+            }
+          }
+        }
+        if (player.secondHitPending && player.hitDone) {
+          player.secondHitTimer -= dt;
+          if (player.secondHitTimer <= 0) {
+            player.secondHitPending = false;
+            if (enemy.hp > 0) dealDamageToEnemy(true);
+          }
+        }
+
+        // 敵AI
+        if (enemy.regenRate > 0 && enemy.hp > 0 && enemy.hp < enemy.maxHp) {
+          enemy.hp = Math.min(enemy.maxHp, enemy.hp + enemy.regenRate * dt);
+        }
+        if (enemy.hurtTimer > 0) enemy.hurtTimer -= dt;
+        if (enemy.attackCooldown > 0) enemy.attackCooldown -= dt;
+        if (enemy.shieldCooldown > 0) enemy.shieldCooldown -= dt;
+        if (enemy.shieldTimer > 0) {
+          enemy.shieldTimer -= dt;
+          enemy.shielding = true;
+        } else {
+          enemy.shielding = false;
+        }
+
+        const edx = player.x - enemy.x;
+        const edist = Math.abs(edx);
+        enemy.facing = edx >= 0 ? 1 : -1;
+
+        enemy.aiTimer -= dt;
+        if (enemy.aiTimer <= 0) {
+          enemy.aiTimer = 0.20 + Math.random() * 0.28;
+          const r = Math.random();
+          if (enemy.shieldCooldown <= 0 && (
+            (player.attackTimer > 0 && edist < player.baseRange * player.rangeMult + 75 && r < 0.80) ||
+            (edist < enemy.range * 1.35 && r < 0.42)
+          )) {
+            enemy.shieldTimer = 0.75 + Math.random() * 0.55;
+            enemy.shieldCooldown = 0.95 + Math.random() * 0.75;
+          } else if (edist < enemy.range * 0.7 && r < 0.25) {
+            enemy.aiAction = 'RETREAT';
+          } else {
+            enemy.aiAction = 'CHASE';
+          }
+          if (enemy.onGround && (player.y < enemy.y - 60 || Math.random() < 0.18)) {
+            enemy.vy = -620;
+            enemy.onGround = false;
+          }
+          if (enemy.onGround && enemy.y < groundY - 4 && player.y > enemy.y + 40) {
+            enemy.dropTimer = 0.25;
+            enemy.onGround = false;
+          }
+        }
+
+        if (enemy.hurtTimer <= 0) {
+          if (enemy.shielding) {
+            enemy.vx *= Math.pow(0.01, dt);
+          } else if (enemy.aiAction === 'RETREAT') {
+            enemy.vx = -enemy.facing * enemy.speed * 0.75;
+            enemy.walkPhase += dt * 10;
+          } else if (edist > enemy.range * 0.72) {
+            enemy.vx = enemy.facing * enemy.speed;
+            enemy.walkPhase += dt * 11;
+          } else {
+            enemy.vx *= Math.pow(0.01, dt);
+          }
+        }
+
+        if (edist <= enemy.range && Math.abs(player.y - enemy.y) < 78 * enemy.scale && enemy.attackCooldown <= 0 && !enemy.shielding) {
+          enemy.attackTimer = 0.85;
+          enemy.attackCooldown = enemy.attackCooldownBase;
+          enemy.hitDone = false;
+          playTone(enemy.isBoss ? 190 : 240, 0.12, 'sawtooth', 0.05, 160);
+        }
+        if (enemy.attackTimer > 0) {
+          enemy.attackTimer -= dt;
+          if (!enemy.hitDone && enemy.attackTimer <= 0.12 && edist <= enemy.range + 16 && Math.abs(player.y - enemy.y) < 82 * enemy.scale) {
+            enemy.hitDone = true;
+            dealDamageToPlayer();
+          }
+        }
+
+        const wasPlayerOnGround = player.onGround;
+        const prevPlayerVy = player.vy;
+        updateEntityPhysics(player, dt);
+        updateEntityPhysics(enemy, dt);
+
+        // 衝撃波着地（ジャンプ着地時に近くの敵へ小ダメージ）
+        if (player.shockwaveLanding && !wasPlayerOnGround && player.onGround && prevPlayerVy > 220) {
+          const shockRange = 170;
+          ringEffects.push({ x: player.x, y: player.y - 6, r: 14, maxR: shockRange, life: 0.35, maxLife: 0.35, color: '#38bdf8' });
+          addParticles(player.x, player.y - 4, '#7dd3fc', 10, 150);
+          if (enemy.hp > 0 && Math.abs(enemy.x - player.x) <= shockRange && Math.abs(enemy.y - player.y) <= 95) {
+            const shockDmg = Math.max(1, Math.round(getPlayerEffectiveAttack() / 2));
+            enemy.hp = Math.max(0, enemy.hp - shockDmg);
+            enemy.hurtTimer = 0.12;
+            const sDir = enemy.x >= player.x ? 1 : -1;
+            enemy.vx = sDir * 140 * player.knockbackMult;
+            addFloatingText(enemy.x, enemy.y - 78 * enemy.scale, `衝撃波 ${shockDmg}`, '#7dd3fc', 16);
+            playTone(130, 0.12, 'triangle', 0.08, -50);
+          }
+        }
+
+        // エフェクト更新
+        particles = particles.filter(p => {
+          p.life -= dt;
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
+          p.vy += 420 * dt;
+          return p.life > 0;
+        });
+        floatingTexts = floatingTexts.filter(f => {
+          f.life -= dt;
+          f.y += f.vy * dt;
+          return f.life > 0;
+        });
+        slashEffects = slashEffects.filter(s => (s.life -= dt) > 0);
+        ringEffects = ringEffects.filter(r => {
+          r.life -= dt;
+          r.r += (r.maxR - r.r) * dt * 8;
+          return r.life > 0;
+        });
+
+        updateHud();
+
+        if (enemy.hp <= 0 && gameState === 'PLAYING') {
+          if (player.lifeStealMaxHp) {
+            player.maxHp += 15;
+            player.hp = Math.min(player.maxHp, player.hp + 15);
+            addFloatingText(player.x, player.y - 108, '最大HP +15', '#f472b6', 18);
+          }
+          playTone(440, 0.22, 'triangle', 0.11, 300);
+          openUpgradeScreen();
+        }
+      }
+
+      function drawStickman(ent, color, isPlayer) {
+        const s = ent.scale || 1;
+        ctx.save();
+        ctx.translate(ent.x, ent.y);
+
+        // 影
+        ctx.fillStyle = 'rgba(0,0,0,0.32)';
+        ctx.beginPath();
+        ctx.ellipse(0, 2, 20 * s, 5 * s, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 稀・超稀エフェクト（プレイヤー）
+        if (isPlayer) {
+          if (ent.openingAwaken && floorElapsed <= 10.0) {
+            ctx.save();
+            const pulse = 0.55 + Math.sin(performance.now() * 0.012) * 0.25;
+            ctx.strokeStyle = `rgba(34,211,238,${pulse})`;
+            ctx.lineWidth = 2.5;
+            ctx.beginPath();
+            ctx.arc(0, -42, 38 + Math.sin(performance.now() * 0.01) * 4, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.restore();
+          }
+          if (ent.lowHpPower && (ent.hp / ent.maxHp) <= 0.25) {
+            ctx.save();
+            ctx.strokeStyle = 'rgba(244,63,94,0.75)';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.arc(0, -42, 32 + Math.cos(performance.now() * 0.015) * 3, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.restore();
+          }
+          if (ent.hitHasteTimer > 0) {
+            ctx.save();
+            const t = performance.now() * 0.018;
+            ctx.strokeStyle = 'rgba(103, 232, 249, 0.85)';
+            ctx.lineWidth = 2.5;
+            ctx.beginPath();
+            ctx.arc(0, -42, 34 + Math.sin(t) * 4, 0, Math.PI * 2);
+            ctx.stroke();
+            // スピードライン
+            const dir = -ent.facing;
+            ctx.strokeStyle = 'rgba(165, 243, 252, 0.7)';
+            ctx.lineWidth = 2;
+            for (let i = 0; i < 3; i++) {
+              const ly = -62 + i * 20;
+              const offset = ((t * 14 + i * 18) % 24);
+              ctx.beginPath();
+              ctx.moveTo(dir * (16 + offset), ly);
+              ctx.lineTo(dir * (38 + offset), ly);
+              ctx.stroke();
+            }
+            ctx.restore();
+          }
+        }
+
+        // シンプルな棒人間本体
+        const swing = ent.onGround ? Math.sin(ent.walkPhase || 0) * (Math.abs(ent.vx) > 20 ? 1 : 0) : 0.45;
+        const bodyColor = ent.hurtTimer > 0 ? '#ffffff' : color;
+        ctx.strokeStyle = bodyColor;
+        ctx.fillStyle = bodyColor;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.lineWidth = 4 * s;
+
+        const hipY = -30 * s;
+        const shoulderY = -56 * s;
+        const headY = -70 * s;
+
+        // 脚
+        ctx.beginPath();
+        ctx.moveTo(0, hipY);
+        ctx.lineTo(-10 * s + swing * 9 * s, 0);
+        ctx.moveTo(0, hipY);
+        ctx.lineTo(10 * s - swing * 9 * s, 0);
+        ctx.stroke();
+
+        // 胴体
+        ctx.beginPath();
+        ctx.moveTo(0, shoulderY);
+        ctx.lineTo(0, hipY);
+        ctx.stroke();
+
+        // 頭
+        ctx.beginPath();
+        ctx.arc(0, headY, 10 * s, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 腕・剣
+        const attacking = ent.attackTimer > 0;
+        const armDir = ent.facing || 1;
+        ctx.beginPath();
+        ctx.moveTo(0, shoulderY + 4 * s);
+        ctx.lineTo(-11 * s * armDir, shoulderY + 20 * s);
+        ctx.moveTo(0, shoulderY + 4 * s);
+        if (attacking) {
+          ctx.lineTo(24 * s * armDir, shoulderY + 6 * s);
+        } else {
+          ctx.lineTo(13 * s * armDir, shoulderY + 18 * s);
+        }
+        ctx.stroke();
+
+        // 剣
+        ctx.strokeStyle = isPlayer ? '#e2e8f0' : (ent.isBoss ? '#e9d5ff' : '#fecdd3');
+        ctx.lineWidth = 3 * s;
+        ctx.beginPath();
+        if (attacking) {
+          ctx.moveTo(22 * s * armDir, shoulderY + 6 * s);
+          ctx.lineTo(54 * s * armDir, shoulderY - 8 * s);
+        } else {
+          ctx.moveTo(13 * s * armDir, shoulderY + 18 * s);
+          ctx.lineTo(30 * s * armDir, shoulderY - 2 * s);
+        }
+        ctx.stroke();
+
+        // シールド（周囲を覆うバリア）
+        if (ent.shielding) {
+          ctx.save();
+          ctx.strokeStyle = isPlayer ? 'rgba(56, 189, 248, 0.9)' : 'rgba(251, 146, 60, 0.9)';
+          ctx.fillStyle = isPlayer ? 'rgba(56, 189, 248, 0.16)' : 'rgba(251, 146, 60, 0.14)';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.ellipse(0, -40 * s, 28 * s, 44 * s, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // 敵の攻撃予備動作（大きな！）マーク
+        if (!isPlayer && ent.attackTimer > 0.12) {
+          const pulse = 1 + Math.sin(performance.now() * 0.025) * 0.16;
+          ctx.save();
+          ctx.translate(0, -98 * s);
+          ctx.scale(pulse, pulse);
+          ctx.fillStyle = 'rgba(244, 63, 94, 0.9)';
+          ctx.beginPath();
+          ctx.arc(0, 0, 18, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#fef08a';
+          ctx.lineWidth = 3;
+          ctx.stroke();
+          ctx.fillStyle = '#ffffff';
+          ctx.font = '900 24px "Noto Sans JP", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('！', 0, 1);
+          ctx.restore();
+        }
+
+        ctx.restore();
+      }
+
+      function render() {
+        const isWrath = currentMode === 'WRATH';
+        ctx.save();
+
+        // 塔内部の背景グラデーション
+        const bg = ctx.createLinearGradient(0, 0, 0, height);
+        bg.addColorStop(0, isWrath ? '#230712' : '#0f172a');
+        bg.addColorStop(0.55, isWrath ? '#1c0a16' : '#172033');
+        bg.addColorStop(1, '#090d16');
+        ctx.fillStyle = bg;
+        ctx.fillRect(0, 0, width, height);
+
+        // 石壁の目地
+        ctx.strokeStyle = isWrath ? 'rgba(244, 63, 94, 0.09)' : 'rgba(148, 163, 184, 0.09)';
+        ctx.lineWidth = 1.5;
+        const brickH = 42;
+        const brickW = 84;
+        for (let row = 0, y = 0; y < groundY; row++, y += brickH) {
+          ctx.beginPath();
+          ctx.moveTo(0, y);
+          ctx.lineTo(width, y);
+          ctx.stroke();
+          const offset = (row % 2) * (brickW * 0.5);
+          for (let x = -offset; x < width; x += brickW) {
+            ctx.beginPath();
+            ctx.moveTo(x, y);
+            ctx.lineTo(x, Math.min(groundY, y + brickH));
+            ctx.stroke();
+          }
+        }
+
+        // アーチ窓と差し込む光
+        const windowSpacing = Math.max(240, width / 3.2);
+        const winW = 68;
+        const winH = 148;
+        const winTop = Math.max(72, groundY * 0.18);
+        for (let cx = windowSpacing * 0.5; cx < width; cx += windowSpacing) {
+          const left = cx - winW * 0.5;
+          const beam = ctx.createLinearGradient(cx, winTop, cx + 36, groundY);
+          beam.addColorStop(0, isWrath ? 'rgba(251, 113, 133, 0.14)' : 'rgba(125, 211, 252, 0.12)');
+          beam.addColorStop(1, 'rgba(15, 23, 42, 0)');
+          ctx.fillStyle = beam;
+          ctx.beginPath();
+          ctx.moveTo(left + 6, winTop + 26);
+          ctx.lineTo(left + winW - 6, winTop + 26);
+          ctx.lineTo(cx + 120, groundY);
+          ctx.lineTo(left - 24, groundY);
+          ctx.closePath();
+          ctx.fill();
+
+          // 窓枠・ガラス
+          ctx.fillStyle = isWrath ? 'rgba(76, 11, 32, 0.72)' : 'rgba(15, 28, 54, 0.72)';
+          ctx.beginPath();
+          ctx.moveTo(left, winTop + winH);
+          ctx.lineTo(left, winTop + winW * 0.5);
+          ctx.arc(cx, winTop + winW * 0.5, winW * 0.5, Math.PI, 0);
+          ctx.lineTo(left + winW, winTop + winH);
+          ctx.closePath();
+          ctx.fill();
+
+          ctx.strokeStyle = isWrath ? 'rgba(251, 113, 133, 0.28)' : 'rgba(148, 163, 184, 0.26)';
+          ctx.lineWidth = 3;
+          ctx.stroke();
+
+          // 格子
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(cx, winTop);
+          ctx.lineTo(cx, winTop + winH);
+          ctx.moveTo(left, winTop + winH * 0.45);
+          ctx.lineTo(left + winW, winTop + winH * 0.45);
+          ctx.moveTo(left, winTop + winH * 0.72);
+          ctx.lineTo(left + winW, winTop + winH * 0.72);
+          ctx.stroke();
+        }
+
+        // 石造りの柱・かがり火
+        const pillarSpacing = Math.max(160, width / 4.5);
+        const nowSec = performance.now() * 0.008;
+        for (let x = 44; x < width; x += pillarSpacing) {
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.55)';
+          ctx.fillRect(x, 0, 26, groundY);
+          ctx.fillStyle = 'rgba(148, 163, 184, 0.14)';
+          ctx.fillRect(x, 0, 4, groundY);
+          ctx.fillRect(x + 22, 0, 4, groundY);
+
+          // 壁掛け松明（かがり火）
+          const torchX = x + 13;
+          const torchY = groundY - 125;
+          const flicker = Math.sin(nowSec + x * 0.15) * 3;
+          const glow = ctx.createRadialGradient(torchX, torchY, 2, torchX, torchY, 64 + flicker);
+          glow.addColorStop(0, isWrath ? 'rgba(251, 146, 60, 0.42)' : 'rgba(251, 191, 36, 0.34)');
+          glow.addColorStop(1, 'rgba(251, 146, 60, 0)');
+          ctx.fillStyle = glow;
+          ctx.beginPath();
+          ctx.arc(torchX, torchY, 64 + flicker, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.fillStyle = '#475569';
+          ctx.fillRect(torchX - 4, torchY + 2, 8, 16);
+
+          ctx.fillStyle = '#fb923c';
+          ctx.beginPath();
+          ctx.moveTo(torchX - 6, torchY + 3);
+          ctx.quadraticCurveTo(torchX, torchY - 18 - flicker, torchX + 6, torchY + 3);
+          ctx.closePath();
+          ctx.fill();
+
+          ctx.fillStyle = '#fef08a';
+          ctx.beginPath();
+          ctx.arc(torchX, torchY - 2, 3.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+
+        // 地面
+        const fg = ctx.createLinearGradient(0, groundY, 0, height);
+        fg.addColorStop(0, '#334155');
+        fg.addColorStop(0.25, '#1e293b');
+        fg.addColorStop(1, '#090d16');
+        ctx.fillStyle = fg;
+        ctx.fillRect(0, groundY, width, height - groundY);
+        ctx.fillStyle = '#64748b';
+        ctx.fillRect(0, groundY, width, 4);
+
+        // 台（プラットフォーム）
+        for (const p of platforms) {
+          ctx.fillStyle = 'rgba(0,0,0,0.3)';
+          ctx.fillRect(p.x + 3, p.y + 5, p.w, p.h);
+          ctx.fillStyle = '#334155';
+          ctx.fillRect(p.x, p.y, p.w, p.h);
+          ctx.fillStyle = '#94a3b8';
+          ctx.fillRect(p.x, p.y, p.w, 3);
+        }
+
+        if (enemy) drawStickman(enemy, enemy.isBoss ? '#c084fc' : '#fb7185', false);
+        if (player) drawStickman(player, '#38bdf8', true);
+
+        // 斬撃エフェクト
+        for (const s of slashEffects) {
+          ctx.save();
+          ctx.globalAlpha = s.life / s.maxLife;
+          ctx.strokeStyle = s.color;
+          ctx.lineWidth = 5;
+          ctx.beginPath();
+          ctx.moveTo(s.x - 24 * s.dir, s.y - 24);
+          ctx.lineTo(s.x + 28 * s.dir, s.y + 20);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // リングエフェクト
+        for (const r of ringEffects) {
+          ctx.save();
+          ctx.globalAlpha = r.life / r.maxLife;
+          ctx.strokeStyle = r.color;
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.arc(r.x, r.y, r.r, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // 粒子
+        for (const p of particles) {
+          ctx.save();
+          ctx.globalAlpha = p.life / p.maxLife;
+          ctx.fillStyle = p.color;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+
+        // ダメージテキスト
+        for (const f of floatingTexts) {
+          ctx.save();
+          ctx.globalAlpha = Math.max(0, f.life / f.maxLife);
+          ctx.font = `900 ${f.size}px "Noto Sans JP", sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.fillStyle = '#0f172a';
+          ctx.fillText(f.text, f.x + 1.5, f.y + 1.5);
+          ctx.fillStyle = f.color;
+          ctx.fillText(f.text, f.x, f.y);
+          ctx.restore();
+        }
+      }
+
+      let lastTime = performance.now();
+      function loop(now) {
+        const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+        lastTime = now;
+        update(dt);
+        render();
+        requestAnimationFrame(loop);
+      }
+
+      // キー入力
+      window.addEventListener('keydown', (e) => {
+        if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space', ' '].includes(e.key)) e.preventDefault();
+        if (e.key === 'ArrowLeft') keys.left = true;
+        if (e.key === 'ArrowRight') keys.right = true;
+        if (e.key === 'ArrowUp') keys.up = true;
+        if (e.key === 'ArrowDown') keys.down = true;
+        if (e.key === 'Shift' || e.key.toLowerCase() === 'x' || e.key.toLowerCase() === 'k') keys.shield = true;
+        if (e.key === ' ' || e.key.toLowerCase() === 'z' || e.key.toLowerCase() === 'j') {
+          if (gameState === 'PLAYING') triggerPlayerAttack();
+          else if (gameState === 'START') startNewGame('NORMAL');
+        }
+      });
+      window.addEventListener('keyup', (e) => {
+        if (e.key === 'ArrowLeft') keys.left = false;
+        if (e.key === 'ArrowRight') keys.right = false;
+        if (e.key === 'ArrowUp') keys.up = false;
+        if (e.key === 'ArrowDown') keys.down = false;
+        if (e.key === 'Shift' || e.key.toLowerCase() === 'x' || e.key.toLowerCase() === 'k') keys.shield = false;
+      });
+
+      // タッチボタン
+      function bindHold(id, onDown, onUp) {
+        const el = document.getElementById(id);
+        if (!el) return;
+        const start = (e) => { e.preventDefault(); ensureAudio(); el.classList.add('active'); onDown(); };
+        const end = (e) => { e.preventDefault(); el.classList.remove('active'); onUp(); };
+        el.addEventListener('pointerdown', start);
+        el.addEventListener('pointerup', end);
+        el.addEventListener('pointercancel', end);
+        el.addEventListener('pointerleave', end);
+      }
+      bindHold('btnLeft', () => keys.left = true, () => keys.left = false);
+      bindHold('btnRight', () => keys.right = true, () => keys.right = false);
+      bindHold('btnUp', () => keys.up = true, () => keys.up = false);
+      bindHold('btnDown', () => keys.down = true, () => keys.down = false);
+      bindHold('btnShield', () => keys.shield = true, () => keys.shield = false);
+      document.getElementById('btnAttack').addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        ensureAudio();
+        triggerPlayerAttack();
+      });
+
+      // 画面ボタン
+      document.getElementById('startBtn').addEventListener('click', () => startNewGame('NORMAL'));
+      document.getElementById('startWrathBtn').addEventListener('click', () => startNewGame('WRATH'));
+      tabNormalRank.addEventListener('click', () => renderRanking('NORMAL'));
+      tabWrathRank.addEventListener('click', () => renderRanking('WRATH'));
+      document.getElementById('restartBtn').addEventListener('click', () => startNewGame(currentMode));
+      document.getElementById('backToTitleBtn').addEventListener('click', () => {
+        gameOverScreen.classList.add('hidden');
+        startScreen.classList.remove('hidden');
+        renderRanking(currentMode);
+        gameState = 'START';
+      });
+      muteBtnStart.addEventListener('click', () => {
+        muted = !muted;
+        muteBtnStart.textContent = muted ? '🔇 効果音 OFF' : '🔊 効果音 ON';
+      });
+
+      // 初期化
+      resize();
+      renderRanking('NORMAL');
+      renderAbilityIntro();
+      requestAnimationFrame(loop);
+    })();
+  </script>
+</body>
+</html>
